@@ -51,6 +51,14 @@ jobs:
 
           app_gradle = Path("android/app/build.gradle")
           text = app_gradle.read_text()
+          text = text.replace(
+              "minSdk = flutter.minSdkVersion",
+              "minSdk = 23",
+          )
+          text = text.replace(
+              "minSdkVersion flutter.minSdkVersion",
+              "minSdkVersion 23",
+          )
           google_apply = 'id "com.google.gms.google-services"'
           if google_apply not in text:
               needle = 'id "com.android.application"'
