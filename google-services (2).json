@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "1001451809106",
+    "project_id": "najm-router",
+    "storage_bucket": "najm-router.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1001451809106:android:000be322722048bb27728b",
+        "android_client_info": {
+          "package_name": "com.routerstar.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1001451809106-qat50ah3ibqc462udd084jvj1bp8om5t.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA2p4hkA1-1HvMlSivousMNDEX5JNOCVoA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1001451809106-qat50ah3ibqc462udd084jvj1bp8om5t.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
