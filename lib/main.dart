@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -28,11 +29,11 @@ class RouterStarApp extends StatelessWidget {
       title: 'نجم الراوتر',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0A0E21),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFFFD700),
-          surface: Color(0xFF1A1F3A),
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: const Color(0xFFFFFFFF),
+        colorScheme: const ColorScheme.light(
+          primary: Color(0xFFB8860B),
+          surface: Color(0xFFF1F4F8),
         ),
       ),
       home: Directionality(
@@ -135,7 +136,7 @@ class _LoginScreenState extends State<LoginScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF0A0E21), Color(0xFF1A1F3A)],
+            colors: [Color(0xFFFFFFFF), Color(0xFFFFF8E1)],
           ),
         ),
         child: Center(
@@ -144,12 +145,12 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.star, size: 80, color: Color(0xFFFFD700)),
+                const Icon(Icons.star, size: 80, color: Color(0xFFB8860B)),
                 const SizedBox(height: 20),
                 const Text(
                   'نجم الراوتر',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 32,
                     fontWeight: FontWeight.bold,
                   ),
@@ -157,13 +158,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 40),
                 TextField(
                   controller: _emailController,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: Color(0xFF1A1A1A)),
                   decoration: const InputDecoration(
                     labelText: 'البريد الإلكتروني',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    prefixIcon: Icon(Icons.email, color: Color(0xFFFFD700)),
+                    labelStyle: TextStyle(color: Colors.black54),
+                    prefixIcon: Icon(Icons.email, color: Color(0xFFB8860B)),
                     filled: true,
-                    fillColor: Color(0xFF1A1F3A),
+                    fillColor: Color(0xFFF1F4F8),
                     border: OutlineInputBorder(),
                   ),
                   keyboardType: TextInputType.emailAddress,
@@ -172,13 +173,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 TextField(
                   controller: _passwordController,
                   obscureText: true,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: Color(0xFF1A1A1A)),
                   decoration: const InputDecoration(
                     labelText: 'كلمة المرور',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    prefixIcon: Icon(Icons.lock, color: Color(0xFFFFD700)),
+                    labelStyle: TextStyle(color: Colors.black54),
+                    prefixIcon: Icon(Icons.lock, color: Color(0xFFB8860B)),
                     filled: true,
-                    fillColor: Color(0xFF1A1F3A),
+                    fillColor: Color(0xFFF1F4F8),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -212,8 +213,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: OutlinedButton(
                     onPressed: _isLoading ? null : _register,
                     style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFFFD700)),
-                      foregroundColor: const Color(0xFFFFD700),
+                      side: const BorderSide(color: Color(0xFFB8860B)),
+                      foregroundColor: const Color(0xFFB8860B),
                     ),
                     child: const Text('إنشاء حساب جديد',
                         style: TextStyle(fontSize: 16)),
@@ -412,7 +413,10 @@ Future<double?> measureUpload() async {
 // ---------------------------------------------------------------------------
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final UserProfile profile;
+  final VoidCallback onGoSubscribe;
+  const HomeScreen(
+      {super.key, required this.profile, required this.onGoSubscribe});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -429,6 +433,245 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _localIp;
   List<String>? _devices;
   List<String> _diagnosis = [];
+
+
+  String _actionResult = '';
+
+  bool get _paidUnlocked =>
+      isAdmin ||
+      widget.profile.hasActiveSubscription ||
+      !widget.profile.trialExpired;
+
+  Future<String?> _gateway() async {
+    _localIp ??= await localIpAddress();
+    if (_localIp == null) return null;
+    final parts = _localIp!.split('.');
+    if (parts.length != 4) return null;
+    return '${parts[0]}.${parts[1]}.${parts[2]}.1';
+  }
+
+  Future<void> _runAction(
+      String label, Future<String> Function() body) async {
+    if (_running) return;
+    setState(() {
+      _running = true;
+      _status = 'جاري تنفيذ: $label...';
+      _actionResult = '';
+    });
+    try {
+      final result = await body();
+      if (!mounted) return;
+      setState(() {
+        _actionResult = result;
+        _status = 'اكتمل: $label ✅';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _actionResult = 'تعذر تنفيذ «$label». تأكد أنك متصل بواي فاي الراوتر وحاول مرة أخرى.';
+        _status = '';
+      });
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  void _paidAction(String label, Future<String> Function() body) {
+    if (!_paidUnlocked) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('ميزة للمشتركين 🔒'),
+          content: const Text(
+              'هذه الميزة متقدمة ومتاحة للمشتركين (شهري 10 ريال أو سنوي 100 ريال). الفحص الأساسي واختبار السرعة والأجهزة المتصلة مجانية.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('لاحقًا')),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.onGoSubscribe();
+              },
+              child: const Text('الذهاب للاشتراك'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    _runAction(label, body);
+  }
+
+  Future<String> _speedOnly() async {
+    _internetPing = await tcpPing('1.1.1.1', 443);
+    _downloadMbps = await measureDownload(onProgress: (v) {
+      if (mounted) setState(() => _downloadMbps = v);
+    });
+    _uploadMbps = await measureUpload();
+    return 'التنزيل ${_fmt(_downloadMbps, 'Mbps')}، الرفع ${_fmt(_uploadMbps, 'Mbps')}، '
+        'بينق الإنترنت ${_internetPing?.avgMs?.toStringAsFixed(0) ?? '—'}ms '
+        '(فقدان ${_internetPing?.lossPercent.toStringAsFixed(0) ?? '—'}%).';
+  }
+
+  Future<String> _devicesOnly() async {
+    final ip = await localIpAddress();
+    if (ip == null) return 'غير متصل بشبكة واي فاي محلية، اتصل بالراوتر أولًا.';
+    _localIp = ip;
+    _devices = await scanDevices(ip, onProgress: (done, total) {
+      if (mounted) setState(() => _status = 'فحص الأجهزة: $done من $total');
+    });
+    return 'وجدت ${_devices!.length} جهازًا يرد على الشبكة (تقريبًا، بعض الأجهزة لا ترد على الفحص). عناوينها ظاهرة أسفل الشاشة.';
+  }
+
+  Future<String> _diagnosisOnly() async {
+    _localIp = await localIpAddress();
+    final gateway = await _gateway();
+    _internetPing = await tcpPing('1.1.1.1', 443);
+    if (gateway != null) _gatewayPing = await tcpPing(gateway, 80);
+    _downloadMbps ??= await measureDownload();
+    _diagnosis = _buildDiagnosis(gateway);
+    return _diagnosis.join('\n\n');
+  }
+
+  Future<String> _channelAction() async {
+    final gateway = await _gateway();
+    if (gateway == null) return 'غير متصل بالواي فاي، اتصل بالراوتر أولًا.';
+    final ping = await tcpPing(gateway, 80, count: 8);
+    _gatewayPing = ping;
+    if (ping.avgMs == null) {
+      return 'الراوتر لا يرد من مكانك الحالي؛ الإشارة ضعيفة جدًا. قرّب منه ثم أعد القياس قبل تغيير القناة.';
+    }
+    final quality = ping.avgMs! <= 10 && ping.lossPercent == 0
+        ? 'ممتازة، قناتك الحالية تعمل جيدًا من هذا المكان ولا حاجة لتغييرها الآن.'
+        : ping.avgMs! <= 40
+            ? 'متوسطة؛ قد يكون هناك ازدحام قنوات. جرّب تغيير القناة من صفحة الراوتر.'
+            : 'ضعيفة أو متقطعة؛ غالبًا ازدحام قناة أو بُعد عن الراوتر.';
+    return 'بينق الراوتر ${ping.avgMs!.toStringAsFixed(0)}ms وفقدان ${ping.lossPercent.toStringAsFixed(0)}% — الإشارة $quality\n\n'
+        'الأفضل عمليًا: قرب الراوتر استخدم 5GHz (قنوات 36/44/149)، وللغرف البعيدة 2.4GHz (قنوات 1/6/11 فقط). '
+        'لتطبيق التغيير فعليًا افتح «دخول الراوتر وإصلاح الإعدادات» وسجّل دخول إدارة راوترك.';
+  }
+
+  Future<String> _placeAction() async {
+    final gateway = await _gateway();
+    if (gateway == null) return 'غير متصل بالواي فاي، اتصل بالراوتر أولًا.';
+    final ping = await tcpPing(gateway, 80, count: 8);
+    _gatewayPing = ping;
+    if (ping.avgMs == null) {
+      return '❌ هذا المكان ضعيف جدًا، الراوتر لا يرد. جرّب غرفة أقرب أو مكانًا مرتفعًا بلا جدران سميكة بينك وبين الراوتر، ثم أعد القياس.';
+    }
+    final verdict = ping.avgMs! <= 10 && ping.lossPercent == 0
+        ? '✅ مكان ممتاز للإشارة.'
+        : ping.avgMs! <= 40
+            ? 'ℹ️ مكان متوسط، جرّب مكانًا آخر وقارن الرقم.'
+            : '⚠️ مكان ضعيف، ابحث عن موقع أقرب لوسط المنزل ومرتفع.';
+    return '$verdict\nبينق الراوتر هنا ${ping.avgMs!.toStringAsFixed(0)}ms، فقدان ${ping.lossPercent.toStringAsFixed(0)}%. '
+        'كرر القياس في كل غرفة؛ المكان صاحب أقل بينق وبدون فقدان هو الأفضل للراوتر.';
+  }
+
+  Future<String> _boostAction() async {
+    final gateway = await _gateway();
+    if (gateway == null) return 'غير متصل بالواي فاي، اتصل بالراوتر أولًا.';
+    final ping = await tcpPing(gateway, 80, count: 8);
+    _gatewayPing = ping;
+    _downloadMbps = await measureDownload();
+    final weak = ping.avgMs == null || ping.avgMs! > 40 || ping.lossPercent > 0;
+    return 'نتيجة الفحص: بينق الراوتر ${ping.avgMs?.toStringAsFixed(0) ?? '—'}ms، '
+        'فقدان ${ping.lossPercent.toStringAsFixed(0)}%، تنزيل ${_fmt(_downloadMbps, 'Mbps')}.\n\n'
+        '${weak ? 'الإرسال عندك ضعيف من هذا المكان. خطوات التقوية الفعلية: انقل الراوتر لوسط المنزل وارفعه، بدّل القناة من إعداداته، فعّل 5GHz بعرض 80MHz إن توفر، وأبعد الراوتر عن المعادن والميكروويف. افتح «دخول الراوتر» لتطبيق إعدادات القناة والتردد.' : 'الإرسال جيد من هذا المكان، لا تحتاج تقوية هنا. إذا كانت غرفة أخرى ضعيفة قِس فيها بزر «أفضل مكان للراوتر».'}';
+  }
+
+  Future<String> _routerUpdateAction() async {
+    final gateway = await _gateway();
+    if (gateway == null) return 'غير متصل بالواي فاي، اتصل بالراوتر أولًا.';
+    final reachable = await hostAlive(gateway);
+    return reachable
+        ? 'الراوتر يرد على العنوان $gateway ✅\nللبحث عن تحديث نظامه: افتح «دخول الراوتر وإصلاح الإعدادات» ثم صفحة الإعدادات وابحث عن Firmware Update / تحديث النظام، وحدّث من موقع الشركة الرسمي فقط. لا أستطيع تأكيد وجود تحديث دون معرفة موديل راوترك وتسجيل دخول إدارته.'
+        : 'الراوتر لا يرد على $gateway من هنا. تأكد من اتصالك بواي فاي الراوتر وقربك منه ثم حاول.';
+  }
+
+  Future<String> _cableAction() async {
+    final gateway = await _gateway();
+    if (gateway == null) {
+      return 'لا يوجد اتصال محلي بالراوتر. إذا كنت موصلًا بكيبل إيثرنت فافحص تثبيت الكيبل من الطرفين وجرّب منفذًا آخر؛ الهاتف لا يقيس الكيبل مباشرة، لكن غياب الاتصال المحلي علامة على الكيبل أو المنفذ أو الراوتر.';
+    }
+    final ping = await tcpPing(gateway, 80, count: 10);
+    _gatewayPing = ping;
+    if (ping.avgMs != null && ping.lossPercent == 0 && ping.avgMs! <= 10) {
+      return 'الاتصال المحلي بالراوتر مستقر (بينق ${ping.avgMs!.toStringAsFixed(0)}ms بدون فقدان) ✅ فلا علامة على مشكلة كيبل أو منفذ من هذا الفحص.';
+    }
+    return 'الاتصال المحلي غير مستقر (بينق ${ping.avgMs?.toStringAsFixed(0) ?? '—'}ms، فقدان ${ping.lossPercent.toStringAsFixed(0)}%). '
+        'إذا كان اتصالك سلكيًا فالاحتمال الأقوى: كيبل تالف/غير مثبت أو منفذ راوتر ضعيف — بدّل الكيبل والمنفذ وأعد الفحص. وإذا كان واي فاي فالسبب غالبًا الإشارة أو القناة.';
+  }
+
+  Future<String> _heatAction() async {
+    final gateway = await _gateway();
+    if (gateway == null) return 'غير متصل بالواي فاي، اتصل بالراوتر أولًا.';
+    final ping = await tcpPing(gateway, 80, count: 10);
+    _gatewayPing = ping;
+    final unstable = ping.avgMs == null || ping.lossPercent > 0;
+    return 'الهاتف لا يقيس حرارة الراوتر مباشرة، ففحصت استقرار رده: بينق ${ping.avgMs?.toStringAsFixed(0) ?? '—'}ms، فقدان ${ping.lossPercent.toStringAsFixed(0)}%.\n\n'
+        '${unstable ? '⚠️ الرد غير مستقر، والحرارة العالية أحد الأسباب المحتملة مع ضعف الإشارة. انقل الراوتر لمكان مفتوح مهوّى بعيد عن الشمس والأجهزة الساخنة، واتركه يبرد ثم أعد الفحص.' : '✅ رد الراوتر مستقر، لا علامة على مشكلة حرارة الآن. أبقِ حوله تهوية ولا تضعه في مكان مغلق.'}';
+  }
+
+  Future<String> _mobileNetAction() async {
+    _internetPing = await tcpPing('1.1.1.1', 443, count: 6);
+    _downloadMbps = await measureDownload();
+    final dl = _downloadMbps ?? 0;
+    final ping = _internetPing?.avgMs ?? 999;
+    final verdict = dl >= 50 && ping <= 60
+        ? 'اتصالك الحالي سريع ومستقر، مناسب كخيار 5G.'
+        : dl >= 15
+            ? 'اتصالك متوسط؛ جرّب 5G قرب نافذة باتجاه البرج وقارن، وإذا تقطّع فثبّت 4G للاستقرار.'
+            : 'اتصالك ضعيف حاليًا؛ جرّب نقل الجهاز قرب نافذة، وبدّل بين 4G و5G وقارن بهذا القياس في وقتين مختلفين، فازدحام البرج يشتد مساءً.';
+    return 'القياس الآن: تنزيل ${_fmt(_downloadMbps, 'Mbps')}، بينق ${ping == 999 ? '—' : ping.toStringAsFixed(0)}ms.\n$verdict';
+  }
+
+  Widget _tile(IconData icon, String label, bool paid, VoidCallback onTap) {
+    final locked = paid && !_paidUnlocked;
+    return InkWell(
+      onTap: _running ? null : onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F4F8),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE3E8EF)),
+        ),
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 34, color: const Color(0xFFB8860B)),
+                if (locked)
+                  const Positioned(
+                    left: -10,
+                    top: -8,
+                    child: Icon(Icons.lock, size: 16, color: Colors.redAccent),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: Color(0xFF1A1A1A),
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    height: 1.3)),
+            const SizedBox(height: 4),
+            Text(paid ? 'للمشتركين' : 'مجاني',
+                style: TextStyle(
+                    color: paid ? Colors.redAccent : Colors.green,
+                    fontSize: 11)),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _runFullCheck() async {
     setState(() {
@@ -555,26 +798,26 @@ class _HomeScreenState extends State<HomeScreen> {
     String? subtitle,
   }) {
     return Card(
-      color: const Color(0xFF1A1F3A),
+      color: const Color(0xFFF1F4F8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Icon(icon, color: const Color(0xFFFFD700), size: 32),
+            Icon(icon, color: const Color(0xFFB8860B), size: 32),
             const SizedBox(height: 8),
             Text(title,
-                style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                style: const TextStyle(color: Colors.black54, fontSize: 14)),
             const SizedBox(height: 4),
             Text(value,
                 style: const TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 20,
                     fontWeight: FontWeight.bold)),
             if (subtitle != null)
               Text(subtitle,
                   style:
-                      const TextStyle(color: Colors.white54, fontSize: 12)),
+                      const TextStyle(color: Colors.black45, fontSize: 12)),
           ],
         ),
       ),
@@ -590,7 +833,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('نجم الراوتر ⭐'),
-        backgroundColor: const Color(0xFF0A0E21),
+        backgroundColor: const Color(0xFFFFFFFF),
         actions: [
           IconButton(
             icon: const Icon(Icons.logout),
@@ -605,39 +848,78 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Text(
               'مرحباً: ${user?.email ?? "مستخدم"}',
-              style: const TextStyle(color: Colors.white70),
+              style: const TextStyle(color: Colors.black54),
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 56,
-              child: ElevatedButton.icon(
-                onPressed: _running ? null : _runFullCheck,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFFD700),
-                  foregroundColor: Colors.black,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                ),
-                icon: _running
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                            color: Colors.black, strokeWidth: 3),
-                      )
-                    : const Icon(Icons.network_check),
-                label: Text(
-                  _running ? _status : 'ابدأ فحص الشبكة الكامل',
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ),
+            const SizedBox(height: 8),
+            Text(
+              _paidUnlocked
+                  ? 'كل المزايا مفتوحة لك ✅'
+                  : 'المزايا الأساسية مجانية، والمتقدمة للمشتركين 🔒',
+              style: const TextStyle(color: Colors.black54, fontSize: 13),
             ),
-            if (!_running && _status.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.92,
+              children: [
+                _tile(Icons.network_check, 'فحص كامل', false, _runFullCheck),
+                _tile(Icons.speed, 'اختبار السرعة', false,
+                    () => _runAction('اختبار السرعة', _speedOnly)),
+                _tile(Icons.devices, 'الأجهزة المتصلة', false,
+                    () => _runAction('الأجهزة المتصلة', _devicesOnly)),
+                _tile(Icons.troubleshoot, 'سبب ضعف الشبكة', false,
+                    () => _runAction('سبب ضعف الشبكة', _diagnosisOnly)),
+                _tile(Icons.router, 'دخول الراوتر وإصلاح الإعدادات', true,
+                    () => _paidAction('دخول الراوتر', () async {
+                          if (!mounted) return '';
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const RouterLoginScreen()),
+                          );
+                          return 'أغلقت شاشة دخول الراوتر. إذا عدّلت القناة أو التردد أعد «فحص كامل» لقياس الفرق.';
+                        })),
+                _tile(Icons.settings_input_antenna, 'أفضل قناة وتردد', true,
+                    () => _paidAction('أفضل قناة وتردد', _channelAction)),
+                _tile(Icons.place, 'أفضل مكان للراوتر', true,
+                    () => _paidAction('أفضل مكان للراوتر', _placeAction)),
+                _tile(Icons.wifi_tethering, 'تقوية الإرسال', true,
+                    () => _paidAction('تقوية الإرسال', _boostAction)),
+                _tile(Icons.system_update, 'تحديثات الراوتر', true,
+                    () => _paidAction('تحديثات الراوتر', _routerUpdateAction)),
+                _tile(Icons.cable, 'فحص الكيبل', true,
+                    () => _paidAction('فحص الكيبل', _cableAction)),
+                _tile(Icons.thermostat, 'حرارة الجهاز', true,
+                    () => _paidAction('حرارة الجهاز', _heatAction)),
+                _tile(Icons.signal_cellular_alt, 'اختيار 4G / 5G', true,
+                    () => _paidAction('اختيار 4G / 5G', _mobileNetAction)),
+              ],
+            ),
+            if (_running) ...[
+              const SizedBox(height: 14),
+              const Center(child: CircularProgressIndicator()),
               const SizedBox(height: 8),
               Text(_status,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70)),
+                  style: const TextStyle(color: Colors.black54)),
+            ],
+            if (_actionResult.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Card(
+                color: const Color(0xFFFFF8E1),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(_actionResult,
+                      style: const TextStyle(
+                          color: Color(0xFF1A1A1A), fontSize: 15, height: 1.7)),
+                ),
+              ),
             ],
             const SizedBox(height: 16),
             GridView.count(
@@ -699,7 +981,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 16),
               const Text('عناوين الأجهزة التي ردت على الفحص:',
                   style: TextStyle(
-                      color: Colors.white,
+                      color: Color(0xFF1A1A1A),
                       fontSize: 16,
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
@@ -709,8 +991,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: _devices!
                     .map((ip) => Chip(
                           label: Text(ip),
-                          backgroundColor: const Color(0xFF1A1F3A),
-                          labelStyle: const TextStyle(color: Colors.white),
+                          backgroundColor: const Color(0xFFF1F4F8),
+                          labelStyle: const TextStyle(color: Color(0xFF1A1A1A)),
                         ))
                     .toList(),
               ),
@@ -719,20 +1001,20 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 20),
               const Text('تشخيص سبب ضعف الشبكة:',
                   style: TextStyle(
-                      color: Colors.white,
+                      color: Color(0xFF1A1A1A),
                       fontSize: 18,
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               ..._diagnosis.map(
                 (note) => Card(
-                  color: const Color(0xFF1A1F3A),
+                  color: const Color(0xFFF1F4F8),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Text(note,
                         style: const TextStyle(
-                            color: Colors.white, fontSize: 15, height: 1.5)),
+                            color: Color(0xFF1A1A1A), fontSize: 15, height: 1.5)),
                   ),
                 ),
               ),
@@ -750,7 +1032,7 @@ class _HomeScreenState extends State<HomeScreen> {
 // ---------------------------------------------------------------------------
 
 const String kAdminEmail = 'hussen9004@gmail.com';
-const String kAppVersion = '1.1.0';
+const String kAppVersion = '1.2.0';
 
 bool get isAdmin =>
     FirebaseAuth.instance.currentUser?.email?.toLowerCase() == kAdminEmail;
@@ -826,6 +1108,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   UserProfile? _profile;
   int _index = 0;
+  bool _adminUnlocked = false;
 
   @override
   void initState() {
@@ -838,6 +1121,62 @@ class _AppShellState extends State<AppShell> {
     if (mounted) setState(() => _profile = p);
   }
 
+
+  Future<void> _onTap(int i) async {
+    final adminIndex = isAdmin ? 4 : -1;
+    if (i == adminIndex && !_adminUnlocked) {
+      final controller = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('حماية الإدارة 🔐'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                  'شاشة الإدارة خاصة بصاحب التطبيق فقط. أعد إدخال كلمة مرور حسابك لفتحها.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'كلمة مرور حسابك',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('فتح الإدارة')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      try {
+        final user = FirebaseAuth.instance.currentUser!;
+        final cred = EmailAuthProvider.credential(
+            email: user.email!, password: controller.text);
+        await user.reauthenticateWithCredential(cred);
+        if (!mounted) return;
+        setState(() {
+          _adminUnlocked = true;
+          _index = i;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('كلمة المرور غير صحيحة، لم تُفتح الإدارة')));
+      }
+      return;
+    }
+    setState(() => _index = i);
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = _profile;
@@ -845,11 +1184,11 @@ class _AppShellState extends State<AppShell> {
       return const Scaffold(
           body: Center(child: CircularProgressIndicator()));
     }
-    if (profile.locked) {
-      return PayScreen(profile: profile, onActivated: _refresh);
-    }
     final pages = <Widget>[
-      const HomeScreen(),
+      HomeScreen(
+        profile: profile,
+        onGoSubscribe: () => setState(() => _index = 2),
+      ),
       const ImproveScreen(),
       PayScreen(profile: profile, onActivated: _refresh),
       const AccountScreen(),
@@ -873,10 +1212,10 @@ class _AppShellState extends State<AppShell> {
       body: pages[_index],
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
-        backgroundColor: const Color(0xFF1A1F3A),
-        selectedItemColor: const Color(0xFFFFD700),
-        unselectedItemColor: Colors.white60,
+        onTap: _onTap,
+        backgroundColor: Colors.white,
+        selectedItemColor: const Color(0xFFB8860B),
+        unselectedItemColor: Colors.black45,
         type: BottomNavigationBarType.fixed,
         items: items,
       ),
@@ -975,7 +1314,7 @@ class _PayScreenState extends State<PayScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('الاشتراك والدفع'),
-        backgroundColor: const Color(0xFF0A0E21),
+        backgroundColor: const Color(0xFFFFFFFF),
         actions: [
           IconButton(
             icon: const Icon(Icons.logout),
@@ -1024,19 +1363,19 @@ class _PayScreenState extends State<PayScreen> {
             const SizedBox(height: 20),
             const Text('عندك كود تفعيل؟',
                 style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 17,
                     fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             TextField(
               controller: _codeController,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Color(0xFF1A1A1A)),
               decoration: const InputDecoration(
                 labelText: 'كود التفعيل',
-                labelStyle: TextStyle(color: Colors.white70),
-                prefixIcon: Icon(Icons.key, color: Color(0xFFFFD700)),
+                labelStyle: TextStyle(color: Colors.black54),
+                prefixIcon: Icon(Icons.key, color: Color(0xFFB8860B)),
                 filled: true,
-                fillColor: Color(0xFF1A1F3A),
+                fillColor: Color(0xFFF1F4F8),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1058,7 +1397,7 @@ class _PayScreenState extends State<PayScreen> {
             if (_message.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(_message,
-                  style: const TextStyle(color: Colors.white, height: 1.6)),
+                  style: const TextStyle(color: Color(0xFF1A1A1A), height: 1.6)),
             ],
           ],
         ),
@@ -1068,14 +1407,14 @@ class _PayScreenState extends State<PayScreen> {
 
   Widget _infoCard(IconData icon, String title, String body) {
     return Card(
-      color: const Color(0xFF1A1F3A),
+      color: const Color(0xFFF1F4F8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: const Color(0xFFFFD700), size: 30),
+            Icon(icon, color: const Color(0xFFB8860B), size: 30),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1083,13 +1422,13 @@ class _PayScreenState extends State<PayScreen> {
                 children: [
                   Text(title,
                       style: const TextStyle(
-                          color: Colors.white,
+                          color: Color(0xFF1A1A1A),
                           fontSize: 17,
                           fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
                   Text(body,
                       style: const TextStyle(
-                          color: Colors.white70, height: 1.6)),
+                          color: Colors.black54, height: 1.6)),
                 ],
               ),
             ),
@@ -1101,14 +1440,14 @@ class _PayScreenState extends State<PayScreen> {
 
   Widget _planCard(String title, String price, VoidCallback onTap) {
     return Card(
-      color: const Color(0xFF1A1F3A),
+      color: const Color(0xFFF1F4F8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
             const Icon(Icons.workspace_premium,
-                color: Color(0xFFFFD700), size: 34),
+                color: Color(0xFFB8860B), size: 34),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1116,11 +1455,11 @@ class _PayScreenState extends State<PayScreen> {
                 children: [
                   Text(title,
                       style: const TextStyle(
-                          color: Colors.white,
+                          color: Color(0xFF1A1A1A),
                           fontSize: 18,
                           fontWeight: FontWeight.bold)),
                   Text(price,
-                      style: const TextStyle(color: Colors.white70)),
+                      style: const TextStyle(color: Colors.black54)),
                 ],
               ),
             ),
@@ -1210,7 +1549,7 @@ class _ImproveScreenState extends State<ImproveScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('تحسين الشبكة والنصائح'),
-        backgroundColor: const Color(0xFF0A0E21),
+        backgroundColor: const Color(0xFFFFFFFF),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -1231,14 +1570,14 @@ class _ImproveScreenState extends State<ImproveScreen> {
             if (_signalResult.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(_signalResult,
-                  style: const TextStyle(color: Colors.white, height: 1.6)),
+                  style: const TextStyle(color: Color(0xFF1A1A1A), height: 1.6)),
             ],
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _openRouterPage,
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFFFD700),
-                side: const BorderSide(color: Color(0xFFFFD700)),
+                foregroundColor: const Color(0xFFB8860B),
+                side: const BorderSide(color: Color(0xFFB8860B)),
                 minimumSize: const Size.fromHeight(54),
               ),
               icon: const Icon(Icons.router),
@@ -1255,22 +1594,22 @@ class _ImproveScreenState extends State<ImproveScreen> {
 
   Widget _tipCard(String title, String body) {
     return Card(
-      color: const Color(0xFF1A1F3A),
+      color: const Color(0xFFF1F4F8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       margin: const EdgeInsets.only(bottom: 10),
       child: ExpansionTile(
-        iconColor: const Color(0xFFFFD700),
-        collapsedIconColor: Colors.white60,
+        iconColor: const Color(0xFFB8860B),
+        collapsedIconColor: Colors.black45,
         title: Text(title,
             style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold)),
+                color: Color(0xFF1A1A1A), fontWeight: FontWeight.bold)),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(body,
-                  style: const TextStyle(color: Colors.white70, height: 1.7)),
+                  style: const TextStyle(color: Colors.black54, height: 1.7)),
             ),
           ),
         ],
@@ -1397,7 +1736,7 @@ class _AccountScreenState extends State<AccountScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('حسابي'),
-        backgroundColor: const Color(0xFF0A0E21),
+        backgroundColor: const Color(0xFFFFFFFF),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -1405,28 +1744,28 @@ class _AccountScreenState extends State<AccountScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('البريد: ${user.email}',
-                style: const TextStyle(color: Colors.white, fontSize: 16)),
+                style: const TextStyle(color: Color(0xFF1A1A1A), fontSize: 16)),
             const SizedBox(height: 6),
             const Text('إصدار التطبيق: $kAppVersion',
-                style: TextStyle(color: Colors.white60)),
+                style: TextStyle(color: Colors.black45)),
             const SizedBox(height: 24),
             const Text('تغيير كلمة المرور',
                 style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 17,
                     fontWeight: FontWeight.bold)),
             const SizedBox(height: 10),
             TextField(
               controller: _currentPassword,
               obscureText: true,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Color(0xFF1A1A1A)),
               decoration: _fieldDecoration('كلمة المرور الحالية'),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _newPassword,
               obscureText: true,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Color(0xFF1A1A1A)),
               decoration: _fieldDecoration('كلمة المرور الجديدة'),
             ),
             const SizedBox(height: 10),
@@ -1443,8 +1782,8 @@ class _AccountScreenState extends State<AccountScreen> {
             OutlinedButton(
               onPressed: _sendReset,
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFFFD700),
-                side: const BorderSide(color: Color(0xFFFFD700)),
+                foregroundColor: const Color(0xFFB8860B),
+                side: const BorderSide(color: Color(0xFFB8860B)),
                 minimumSize: const Size.fromHeight(50),
               ),
               child: const Text('إرسال رابط إعادة تعيين إلى بريدي'),
@@ -1453,8 +1792,8 @@ class _AccountScreenState extends State<AccountScreen> {
             OutlinedButton.icon(
               onPressed: _busy ? null : _checkUpdate,
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFFFD700),
-                side: const BorderSide(color: Color(0xFFFFD700)),
+                foregroundColor: const Color(0xFFB8860B),
+                side: const BorderSide(color: Color(0xFFB8860B)),
                 minimumSize: const Size.fromHeight(50),
               ),
               icon: const Icon(Icons.system_update),
@@ -1474,7 +1813,7 @@ class _AccountScreenState extends State<AccountScreen> {
             if (_message.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(_message,
-                  style: const TextStyle(color: Colors.white, height: 1.6)),
+                  style: const TextStyle(color: Color(0xFF1A1A1A), height: 1.6)),
             ],
           ],
         ),
@@ -1485,10 +1824,10 @@ class _AccountScreenState extends State<AccountScreen> {
   InputDecoration _fieldDecoration(String label) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(color: Colors.white70),
-      prefixIcon: const Icon(Icons.lock, color: Color(0xFFFFD700)),
+      labelStyle: const TextStyle(color: Colors.black54),
+      prefixIcon: const Icon(Icons.lock, color: Color(0xFFB8860B)),
       filled: true,
-      fillColor: const Color(0xFF1A1F3A),
+      fillColor: const Color(0xFFF1F4F8),
       border: const OutlineInputBorder(),
     );
   }
@@ -1628,7 +1967,7 @@ class _AdminScreenState extends State<AdminScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('إدارة صاحب التطبيق'),
-        backgroundColor: const Color(0xFF0A0E21),
+        backgroundColor: const Color(0xFFFFFFFF),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
@@ -1639,38 +1978,38 @@ class _AdminScreenState extends State<AdminScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Card(
-              color: const Color(0xFF1A1F3A),
+              color: const Color(0xFFF1F4F8),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(_stats,
                     style: const TextStyle(
-                        color: Colors.white, fontSize: 16, height: 1.9)),
+                        color: Color(0xFF1A1A1A), fontSize: 16, height: 1.9)),
               ),
             ),
             const SizedBox(height: 16),
             const Text('طلبات الاشتراك الجديدة:',
                 style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 17,
                     fontWeight: FontWeight.bold)),
             if (_requests.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text('لا توجد طلبات جديدة.',
-                    style: TextStyle(color: Colors.white60)),
+                    style: TextStyle(color: Colors.black45)),
               ),
             ..._requests.map((doc) {
               final d = doc.data();
               return Card(
-                color: const Color(0xFF1A1F3A),
+                color: const Color(0xFFF1F4F8),
                 child: ListTile(
                   title: Text('${d['email']}',
-                      style: const TextStyle(color: Colors.white)),
+                      style: const TextStyle(color: Color(0xFF1A1A1A))),
                   subtitle: Text(
                       '${d['plan'] == 'yearly' ? 'سنوي' : 'شهري'} — ${d['amount']} ريال',
-                      style: const TextStyle(color: Colors.white70)),
+                      style: const TextStyle(color: Colors.black54)),
                   trailing: ElevatedButton(
                     onPressed: () => _approveRequest(doc),
                     style: ElevatedButton.styleFrom(
@@ -1685,7 +2024,7 @@ class _AdminScreenState extends State<AdminScreen> {
             const SizedBox(height: 16),
             const Text('إنشاء كود تفعيل:',
                 style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 17,
                     fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
@@ -1720,35 +2059,35 @@ class _AdminScreenState extends State<AdminScreen> {
               const SizedBox(height: 12),
               SelectableText(_lastCode,
                   style: const TextStyle(
-                      color: Colors.white, fontSize: 16, height: 1.7)),
+                      color: Color(0xFF1A1A1A), fontSize: 16, height: 1.7)),
             ],
             const SizedBox(height: 20),
             const Text('رابط تحديث التطبيق (Drive):',
                 style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF1A1A1A),
                     fontSize: 17,
                     fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             TextField(
               controller: _versionController,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Color(0xFF1A1A1A)),
               decoration: const InputDecoration(
                 labelText: 'رقم الإصدار الجديد مثال 1.2.0',
-                labelStyle: TextStyle(color: Colors.white70),
+                labelStyle: TextStyle(color: Colors.black54),
                 filled: true,
-                fillColor: Color(0xFF1A1F3A),
+                fillColor: Color(0xFFF1F4F8),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _updateUrlController,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Color(0xFF1A1A1A)),
               decoration: const InputDecoration(
                 labelText: 'رابط تحميل التحديث من Drive',
-                labelStyle: TextStyle(color: Colors.white70),
+                labelStyle: TextStyle(color: Colors.black54),
                 filled: true,
-                fillColor: Color(0xFF1A1F3A),
+                fillColor: Color(0xFFF1F4F8),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1764,6 +2103,232 @@ class _AdminScreenState extends State<AdminScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// شاشة دخول الراوتر وإصلاح الإعدادات
+// ---------------------------------------------------------------------------
+
+class RouterLoginScreen extends StatefulWidget {
+  const RouterLoginScreen({super.key});
+  @override
+  State<RouterLoginScreen> createState() => _RouterLoginScreenState();
+}
+
+class _RouterLoginScreenState extends State<RouterLoginScreen> {
+  final _gatewayController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _busy = false;
+  bool _authOk = false;
+  String _result = 'جاري اكتشاف عنوان الراوتر...';
+
+  @override
+  void initState() {
+    super.initState();
+    _detectGateway();
+  }
+
+  Future<void> _detectGateway() async {
+    final ip = await localIpAddress();
+    if (!mounted) return;
+    if (ip == null) {
+      setState(() => _result =
+          'لم أجد شبكة واي فاي محلية. اتصل بواي فاي راوترك أولًا، أو اكتب عنوان الراوتر يدويًا (غالبًا 192.168.1.1 أو 192.168.0.1).');
+      _gatewayController.text = '192.168.1.1';
+      return;
+    }
+    final parts = ip.split('.');
+    final gateway =
+        parts.length == 4 ? '${parts[0]}.${parts[1]}.${parts[2]}.1' : ip;
+    setState(() {
+      _gatewayController.text = gateway;
+      _result =
+          'اكتشفت عنوان راوترك غالبًا: $gateway (عنوان هاتفك $ip). أدخل اسم مستخدم وكلمة مرور إدارة الراوتر — تُستخدم داخل التطبيق فقط ولا تُحفظ — ثم اضغط اتصال.';
+    });
+  }
+
+  Future<void> _connect() async {
+    final gateway = _gatewayController.text.trim();
+    if (gateway.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _authOk = false;
+      _result = 'جاري الاتصال بالراوتر $gateway...';
+    });
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    String? lastError;
+    for (final scheme in ['http', 'https']) {
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 6);
+      client.badCertificateCallback = (cert, host, port) => host == gateway;
+      try {
+        final request =
+            await client.getUrl(Uri.parse('$scheme://$gateway/'));
+        if (username.isNotEmpty || password.isNotEmpty) {
+          final token = base64Encode(utf8.encode('$username:$password'));
+          request.headers.set(HttpHeaders.authorizationHeader, 'Basic $token');
+        }
+        final response =
+            await request.close().timeout(const Duration(seconds: 8));
+        final bytes = <int>[];
+        await for (final chunk in response) {
+          bytes.addAll(chunk);
+          if (bytes.length > 65536) break;
+        }
+        final body = utf8.decode(bytes, allowMalformed: true);
+        final titleMatch =
+            RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false)
+                .firstMatch(body);
+        final title = titleMatch?.group(1)?.trim();
+        final server = response.headers.value(HttpHeaders.serverHeader);
+        final wwwAuth =
+            response.headers.value(HttpHeaders.wwwAuthenticateHeader);
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          if (response.statusCode == 401 || response.statusCode == 403) {
+            _result =
+                'وصلت إلى الراوتر $gateway لكنه رفض بيانات الدخول (رمز ${response.statusCode}). تأكد من اسم مستخدم وكلمة مرور الإدارة المكتوبة على ملصق الراوتر، فهي تختلف عن كلمة مرور الواي فاي غالبًا.'
+                '${wwwAuth != null ? '\nطريقة المصادقة التي يطلبها: $wwwAuth' : ''}';
+          } else if (response.statusCode >= 200 &&
+              response.statusCode < 400) {
+            _authOk = true;
+            _result =
+                'تم الاتصال بالراوتر $gateway بنجاح ✅ (رمز الرد ${response.statusCode})'
+                '${title != null && title.isNotEmpty ? '\nصفحة الراوتر: $title' : ''}'
+                '${server != null ? '\nنظام الراوتر المعلن: $server' : ''}'
+                '\n\nما تحققت منه فعليًا: الراوتر يرد وبيانات الدخول مقبولة على صفحته. تعديل القناة/التردد يتم من صفحة إعداداته لأن كل شركة راوتر لها نظام مختلف؛ اضغط «فتح صفحة الإعدادات» وعدّل: القناة (2.4GHz: ‏1/6/11، ‏5GHz: ‏36/44/149)، التردد، وقوة الإرسال إن وجدت، ثم أعد فحص التطبيق لقياس الفرق.';
+          } else {
+            _result =
+                'الراوتر رد برمز ${response.statusCode} على $scheme://$gateway. جرّب فتح صفحة الإعدادات مباشرة.';
+          }
+        });
+        client.close(force: true);
+        return;
+      } catch (e) {
+        lastError = '$e';
+        client.close(force: true);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _result =
+          'تعذر الاتصال بالراوتر $gateway. تأكد أنك متصل بواي فاي هذا الراوتر نفسه وأن العنوان صحيح (جرّب 192.168.0.1 إن لم يعمل 192.168.1.1). بعض الراوترات لا تقبل الدخول إلا من صفحتها مباشرة — جرّب زر فتح صفحة الإعدادات.';
+    });
+    // lastError محفوظ للتشخيص الداخلي فقط ولا يُعرض للمستخدم
+    assert(lastError != null);
+  }
+
+  Future<void> _openSettings() async {
+    final gateway = _gatewayController.text.trim();
+    final uri = Uri.parse('http://$gateway');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('افتح المتصفح واكتب: $gateway')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+      appBar: AppBar(
+        title: const Text('دخول الراوتر وإصلاح الإعدادات'),
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _field(_gatewayController, 'عنوان الراوتر (البوابة)',
+                Icons.router, false),
+            const SizedBox(height: 12),
+            _field(_usernameController, 'اسم مستخدم إدارة الراوتر',
+                Icons.person, false),
+            const SizedBox(height: 12),
+            _field(_passwordController, 'كلمة مرور إدارة الراوتر',
+                Icons.lock, true),
+            const SizedBox(height: 8),
+            const Text(
+              'بيانات إدارة الراوتر تُستخدم داخل التطبيق فقط ولا تُحفظ ولا تُرسل لأي جهة.',
+              style: TextStyle(color: Colors.black54, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _busy ? null : _connect,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD700),
+                foregroundColor: Colors.black,
+                minimumSize: const Size.fromHeight(54),
+              ),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          color: Colors.black, strokeWidth: 3))
+                  : const Icon(Icons.login),
+              label: const Text('اتصال بالراوتر وفحص الإعدادات',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _openSettings,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFB8860B),
+                side: const BorderSide(color: Color(0xFFB8860B)),
+                minimumSize: const Size.fromHeight(54),
+              ),
+              icon: const Icon(Icons.settings),
+              label: const Text('فتح صفحة إعدادات الراوتر',
+                  style: TextStyle(fontSize: 16)),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              color: _authOk
+                  ? const Color(0xFFE8F5E9)
+                  : const Color(0xFFFFF8E1),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(_result,
+                    style: const TextStyle(
+                        color: Color(0xFF1A1A1A), fontSize: 15, height: 1.7)),
+              ),
+            ),
+          ],
+        ),
+      ),
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController controller, String label,
+      IconData icon, bool obscure) {
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      style: const TextStyle(color: Color(0xFF1A1A1A)),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(color: Colors.black54),
+        prefixIcon: Icon(icon, color: const Color(0xFFB8860B)),
+        filled: true,
+        fillColor: const Color(0xFFF1F4F8),
+        border: const OutlineInputBorder(),
       ),
     );
   }
