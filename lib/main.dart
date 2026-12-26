@@ -7,7 +7,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'config/firebase_options.dart';
@@ -779,8 +778,7 @@ class UserProfile {
 
 Future<UserProfile> loadProfile() async {
   final user = FirebaseAuth.instance.currentUser!;
-  final prefs = await SharedPreferences.getInstance();
-  var trialStartMs = prefs.getInt('trial_start_${user.uid}');
+  int? trialStartMs;
   DateTime? subscriptionUntil;
   String? plan;
   try {
@@ -811,7 +809,7 @@ Future<UserProfile> loadProfile() async {
   } catch (_) {
     trialStartMs ??= DateTime.now().millisecondsSinceEpoch;
   }
-  await prefs.setInt('trial_start_${user.uid}', trialStartMs);
+  trialStartMs ??= DateTime.now().millisecondsSinceEpoch;
   return UserProfile(
     trialStart: DateTime.fromMillisecondsSinceEpoch(trialStartMs),
     subscriptionUntil: subscriptionUntil,
