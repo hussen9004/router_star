@@ -1032,7 +1032,7 @@ class _HomeScreenState extends State<HomeScreen> {
 // ---------------------------------------------------------------------------
 
 const String kAdminEmail = 'hussen9004@gmail.com';
-const String kAppVersion = '1.2.0';
+const String kAppVersion = '1.3.0';
 
 bool get isAdmin =>
     FirebaseAuth.instance.currentUser?.email?.toLowerCase() == kAdminEmail;
@@ -2109,8 +2109,153 @@ class _AdminScreenState extends State<AdminScreen> {
 }
 
 // ---------------------------------------------------------------------------
-// شاشة دخول الراوتر وإصلاح الإعدادات
+// شاشة دخول الراوتر: التعرف على النوع والإصلاح الموجه وملخص ضعف النت
 // ---------------------------------------------------------------------------
+
+class _BrandProfile {
+  final String name;
+  final List<String> keywords;
+  final Map<String, String> paths;
+  final List<String> steps;
+  const _BrandProfile(this.name, this.keywords, this.paths, this.steps);
+}
+
+const _brands = <_BrandProfile>[
+  _BrandProfile('Huawei', ['huawei', 'hg8', 'hg6', 'echolife', 'ont'], {
+    'إعدادات الواي فاي والقناة': '/html/amp/wlanbasic/wlanbasic.asp',
+    'تحديث النظام': '/html/ssmp/firmware/firmware.asp',
+    'إعادة التشغيل': '/html/ssmp/reset/reset.asp',
+  }, [
+    'من صفحة الراوتر: WLAN ثم إعدادات WLAN الأساسية والمتقدمة.',
+    'فعّل 5GHz للأجهزة القريبة و2.4GHz للبعيدة، واختر قناة 1 أو 6 أو 11 في 2.4GHz.',
+    'من النظام (System) ابحث عن تحديث البرنامج الثابت الرسمي فقط.',
+  ]),
+  _BrandProfile('TP-Link', ['tp-link', 'tplink', 'archer', 'tl-wr', 'deco'], {
+    'إعدادات الواي فاي والقناة': '/#wirelessSettings',
+    'الإعدادات المتقدمة': '/#advanced',
+    'تحديث النظام': '/#firmwareUpgrade',
+  }, [
+    'من صفحة الراوتر: Advanced ثم Wireless ثم Wireless Settings.',
+    'غيّر القناة إلى 1 أو 6 أو 11 في 2.4GHz، و36 أو 44 أو 149 في 5GHz.',
+    'من System Tools ثم Firmware Upgrade حدّث من المصدر الرسمي فقط.',
+  ]),
+  _BrandProfile('ZTE', ['zte', 'zxhn', 'f670', 'f660'], {
+    'إعدادات الواي فاي': '/getpage.gch?pid=1002&nextpage=net_wlan_t.gch',
+    'إدارة الجهاز': '/getpage.gch?pid=1002&nextpage=manager_dev_config_t.gch',
+  }, [
+    'من صفحة الراوتر: Network ثم WLAN ثم Basic/Advanced.',
+    'اختر قناة قليلة الازدحام وفعّل الترددين 2.4 و5GHz إن وُجدا.',
+    'من Administration ابحث عن تحديث النظام وإعادة التشغيل.',
+  ]),
+  _BrandProfile('Nokia', ['nokia', 'g-240', 'beacon'], {
+    'إعدادات الواي فاي': '/wifi',
+    'إدارة الجهاز': '/admin',
+  }, [
+    'من صفحة الراوتر: WiFi ثم إعدادات الشبكة والقناة.',
+    'فعّل التوجيه الذكي بين الترددين إن وُجد، أو افصل 5GHz للأجهزة القريبة.',
+    'من الإدارة ابحث عن تحديث البرنامج وإعادة التشغيل.',
+  ]),
+  _BrandProfile('D-Link', ['d-link', 'dlink', 'dir-'], {
+    'إعدادات الواي فاي': '/Settings/Wireless.shtml',
+    'إدارة الجهاز': '/Management/SystemAdmin.shtml',
+  }, [
+    'من صفحة الراوتر: Settings ثم Wireless.',
+    'غيّر القناة وعرض القناة، وفعّل 5GHz للأجهزة القريبة.',
+    'من Management ثم System Admin ابحث عن التحديث وإعادة التشغيل.',
+  ]),
+  _BrandProfile('Netgear', ['netgear', 'nighthawk', 'orbi', 'r6', 'r7'], {
+    'إعدادات الواي فاي': '/WLG_wireless.htm',
+    'الإعدادات المتقدمة': '/adv_index.htm',
+  }, [
+    'من صفحة الراوتر: ADVANCED ثم Setup ثم Wireless Setup.',
+    'اختر قناة ثابتة قليلة الازدحام بدل Auto إن كان الازدحام واضحًا.',
+    'من Administration ثم Firmware Update حدّث رسميًا فقط.',
+  ]),
+  _BrandProfile('ASUS', ['asus', 'rt-ac', 'rt-ax', 'asuswrt'], {
+    'إعدادات الواي فاي': '/Advanced_Wireless_Content.asp',
+    'إعدادات احترافية': '/Advanced_WAdvanced_Content.asp',
+    'تحديث النظام': '/Advanced_FirmwareUpgrade_Content.asp',
+  }, [
+    'من صفحة الراوتر: Wireless ثم General لاختيار القناة والتردد.',
+    'من Wireless ثم Professional اضبط قوة الإرسال إن لزم.',
+    'من Administration ثم Firmware Upgrade حدّث رسميًا فقط.',
+  ]),
+  _BrandProfile('Linksys', ['linksys', 'velop', 'ea7', 'ea8', 'wrt'], {
+    'إعدادات الواي فاي': '/ui/dynamic/home.html',
+  }, [
+    'من صفحة الراوتر: Wi-Fi Settings ثم Advanced Wi-Fi Settings.',
+    'اختر قناة ثابتة قليلة الازدحام وفعّل 5GHz قرب الراوتر.',
+    'من Connectivity ثم Basic ابحث عن تحديث البرنامج.',
+  ]),
+  _BrandProfile('Xiaomi', ['xiaomi', 'mi router', 'redmi router', 'miwifi'], {
+    'إعدادات الواي فاي': '/cgi-bin/luci/web/setting/wifi',
+    'إعدادات الشبكة': '/cgi-bin/luci/web/setting/network',
+  }, [
+    'من صفحة الراوتر: الإعدادات ثم إعدادات Wi-Fi.',
+    'اختر قناة قليلة الازدحام وفعّل إشارة 5GHz للأجهزة القريبة.',
+    'من الإعدادات الشائعة ابحث عن تحديث النظام.',
+  ]),
+  _BrandProfile('Tenda', ['tenda', 'ac10', 'ac6', 'f3', 'nova'], {
+    'إعدادات الواي فاي': '/#wireless',
+    'إدارة النظام': '/#system',
+  }, [
+    'من صفحة الراوتر: Wireless Settings ثم القناة والتردد.',
+    'فعّل وضع الإشارة القوية إن وُجد واختر قناة ثابتة.',
+    'من System Settings ابحث عن التحديث وإعادة التشغيل.',
+  ]),
+  _BrandProfile('Mercusys', ['mercusys', 'ac12', 'mr30'], {
+    'إعدادات الواي فاي': '/#wirelessSettings',
+    'الإعدادات المتقدمة': '/#advanced',
+  }, [
+    'من صفحة الراوتر: Advanced ثم Wireless ثم Wireless Settings.',
+    'غيّر القناة إلى 1 أو 6 أو 11 في 2.4GHz.',
+    'من System Tools ابحث عن تحديث البرنامج الثابت.',
+  ]),
+  _BrandProfile('FiberHome', ['fiberhome', 'hg624', 'an5506'], {
+    'إعدادات الواي فاي': '/html/amp/wlanbasic/wlanbasic.asp',
+  }, [
+    'من صفحة الراوتر: Network ثم WLAN.',
+    'اختر قناة قليلة الازدحام وفعّل الترددين إن وُجدا.',
+    'من Management ابحث عن التحديث وإعادة التشغيل.',
+  ]),
+  _BrandProfile('Technicolor', ['technicolor', 'tg789', 'dga'], {
+    'إعدادات الواي فاي': '/wireless',
+    'بوابة الجهاز': '/gateway',
+  }, [
+    'من صفحة الراوتر: Wireless ثم إعدادات القناة والتردد.',
+    'اختر قناة ثابتة وفعّل 5GHz للأجهزة القريبة.',
+    'من Gateway ابحث عن معلومات النظام والتحديث.',
+  ]),
+  _BrandProfile('Sagemcom', ['sagemcom', 'fast 5', 'f@st'], {
+    'إعدادات الواي فاي': '/wifi',
+    'إدارة الجهاز': '/admin',
+  }, [
+    'من صفحة الراوتر: WiFi ثم إعدادات الشبكة والقناة.',
+    'فعّل الترددين واختر قناة قليلة الازدحام.',
+    'من الإدارة ابحث عن تحديث النظام وإعادة التشغيل.',
+  ]),
+  _BrandProfile('STC', ['stc', 'saudi telecom', 'hg8245', 'hg8145'], {
+    'صفحة الراوتر': '/',
+  }, [
+    'راوترات STC غالبًا من Huawei أو ZTE أو Nokia؛ اتبع خطوات الشركة المصنّعة إن ظهرت.',
+    'من WLAN اختر قناة قليلة الازدحام وفعّل 5GHz قرب الراوتر.',
+    'حدّث النظام من صفحة الراوتر أو عبر STC فقط.',
+  ]),
+  _BrandProfile('Zain', ['zain', 'h122', 'h112', 'mc801'], {
+    'صفحة الراوتر': '/',
+  }, [
+    'راوترات Zain غالبًا Huawei أو ZTE؛ اتبع خطوات الشركة المصنّعة إن ظهرت.',
+    'ضع الراوتر قرب نافذة باتجاه البرج، وجرّب 5G و4G وقارن بالسرعة.',
+    'من WLAN اختر قناة قليلة الازدحام.',
+  ]),
+  _BrandProfile('Mobily', ['mobily', 'huawei b', 'zte mf'], {
+    'صفحة الراوتر': '/',
+  }, [
+    'راوترات Mobily غالبًا Huawei أو ZTE؛ اتبع خطوات الشركة المصنّعة إن ظهرت.',
+    'ضع الراوتر قرب نافذة، وجرّب 5G للسرعة و4G للثبات.',
+    'من WLAN اختر قناة قليلة الازدحام.',
+  ]),
+];
 
 class RouterLoginScreen extends StatefulWidget {
   const RouterLoginScreen({super.key});
@@ -2119,12 +2264,16 @@ class RouterLoginScreen extends StatefulWidget {
 }
 
 class _RouterLoginScreenState extends State<RouterLoginScreen> {
+  final _nameController = TextEditingController();
   final _gatewayController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _busy = false;
-  bool _authOk = false;
+  bool _summaryBusy = false;
   String _result = 'جاري اكتشاف عنوان الراوتر...';
+  String _summary = '';
+  _BrandProfile? _brand;
+  String _scheme = 'http';
 
   @override
   void initState() {
@@ -2147,21 +2296,59 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
     setState(() {
       _gatewayController.text = gateway;
       _result =
-          'اكتشفت عنوان راوترك غالبًا: $gateway (عنوان هاتفك $ip). أدخل اسم مستخدم وكلمة مرور إدارة الراوتر — تُستخدم داخل التطبيق فقط ولا تُحفظ — ثم اضغط اتصال.';
+          'اكتشفت عنوان راوترك غالبًا: $gateway (عنوان هاتفك $ip). أدخل اسم الراوتر إن عرفته وبيانات إدارة الراوتر، ثم اضغط «تعرّف على الراوتر وافحصه».';
     });
   }
 
-  Future<void> _connect() async {
+  ({_BrandProfile? brand, int score, List<String> evidence}) _detectBrand(
+      String title, String server, String body) {
+    final userName = _nameController.text.trim().toLowerCase();
+    _BrandProfile? best;
+    var bestScore = 0;
+    var bestEvidence = <String>[];
+    for (final brand in _brands) {
+      var score = 0;
+      final evidence = <String>[];
+      for (final kw in brand.keywords) {
+        if (title.contains(kw)) {
+          score += 50;
+          evidence.add('عنوان صفحة الراوتر يذكر «$kw»');
+        }
+        if (server.contains(kw)) {
+          score += 50;
+          evidence.add('ترويسة Server تذكر «$kw»');
+        }
+        if (body.contains(kw)) {
+          score += 25;
+          evidence.add('نص صفحة الراوتر يذكر «$kw»');
+        }
+        if (userName.isNotEmpty && userName.contains(kw)) {
+          score += 40;
+          evidence.add('اسم الراوتر الذي أدخلته يذكر «$kw»');
+        }
+      }
+      if (score > bestScore) {
+        best = brand;
+        bestScore = score;
+        bestEvidence = evidence;
+      }
+    }
+    return (brand: best, score: bestScore, evidence: bestEvidence);
+  }
+
+  String _confidence(int score) =>
+      score >= 70 ? 'عالية' : (score >= 40 ? 'متوسطة' : 'منخفضة');
+
+  Future<void> _identifyAndCheck() async {
     final gateway = _gatewayController.text.trim();
     if (gateway.isEmpty) return;
     setState(() {
       _busy = true;
-      _authOk = false;
-      _result = 'جاري الاتصال بالراوتر $gateway...';
+      _brand = null;
+      _result = 'جاري الاتصال بالراوتر $gateway والتعرّف على نوعه...';
     });
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
-    String? lastError;
     for (final scheme in ['http', 'https']) {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 6);
@@ -2178,140 +2365,255 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
         final bytes = <int>[];
         await for (final chunk in response) {
           bytes.addAll(chunk);
-          if (bytes.length > 65536) break;
+          if (bytes.length > 131072) break;
         }
         final body = utf8.decode(bytes, allowMalformed: true);
         final titleMatch =
             RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false)
                 .firstMatch(body);
-        final title = titleMatch?.group(1)?.trim();
-        final server = response.headers.value(HttpHeaders.serverHeader);
-        final wwwAuth =
-            response.headers.value(HttpHeaders.wwwAuthenticateHeader);
+        final title = titleMatch?.group(1)?.trim() ?? '';
+        final server = response.headers.value(HttpHeaders.serverHeader) ?? '';
+        final detection = _detectBrand(
+            title.toLowerCase(), server.toLowerCase(), body.toLowerCase());
         if (!mounted) return;
+        final authNote = (response.statusCode == 401 ||
+                response.statusCode == 403)
+            ? 'وصلت إلى الراوتر لكنه رفض بيانات الدخول (رمز ${response.statusCode}). تأكد من بيانات الإدارة على ملصق الراوتر، فهي تختلف عن كلمة مرور الواي فاي غالبًا.'
+            : 'اتصلت بالراوتر بنجاح (رمز الرد ${response.statusCode})${title.isNotEmpty ? '، وصفحة الراوتر: $title' : ''}${server.isNotEmpty ? '، ونظامه المعلن: $server' : ''}.';
         setState(() {
           _busy = false;
-          if (response.statusCode == 401 || response.statusCode == 403) {
-            _result =
-                'وصلت إلى الراوتر $gateway لكنه رفض بيانات الدخول (رمز ${response.statusCode}). تأكد من اسم مستخدم وكلمة مرور الإدارة المكتوبة على ملصق الراوتر، فهي تختلف عن كلمة مرور الواي فاي غالبًا.'
-                '${wwwAuth != null ? '\nطريقة المصادقة التي يطلبها: $wwwAuth' : ''}';
-          } else if (response.statusCode >= 200 &&
-              response.statusCode < 400) {
-            _authOk = true;
-            _result =
-                'تم الاتصال بالراوتر $gateway بنجاح ✅ (رمز الرد ${response.statusCode})'
-                '${title != null && title.isNotEmpty ? '\nصفحة الراوتر: $title' : ''}'
-                '${server != null ? '\nنظام الراوتر المعلن: $server' : ''}'
-                '\n\nما تحققت منه فعليًا: الراوتر يرد وبيانات الدخول مقبولة على صفحته. تعديل القناة/التردد يتم من صفحة إعداداته لأن كل شركة راوتر لها نظام مختلف؛ اضغط «فتح صفحة الإعدادات» وعدّل: القناة (2.4GHz: ‏1/6/11، ‏5GHz: ‏36/44/149)، التردد، وقوة الإرسال إن وجدت، ثم أعد فحص التطبيق لقياس الفرق.';
-          } else {
-            _result =
-                'الراوتر رد برمز ${response.statusCode} على $scheme://$gateway. جرّب فتح صفحة الإعدادات مباشرة.';
-          }
+          _scheme = scheme;
+          _brand = detection.brand;
+          _result = detection.brand == null
+              ? '$authNote\n\nلم أتعرّف على شركة الراوتر من صفحته. اكتب اسم الراوتر/الشركة في الحقل أعلاه وأعد الفحص، أو افتح صفحة الإعدادات مباشرة.'
+              : '$authNote\n\n🔎 نوع الراوتر المكتشف: ${detection.brand!.name} (ثقة ${_confidence(detection.score)})\nاستندت إلى: ${detection.evidence.take(3).join('، ')}.\n\nإجراءات الإصلاح الموجهة لشركتك أسفل، وتفتح صفحات إعدادات الراوتر مباشرة. التفعيل النهائي داخل صفحة الراوتر ببياناتك، لأن واجهات الشركات تختلف ولا توجد واجهة موحدة آمنة يعدّل بها التطبيق الإعدادات تلقائيًا.';
         });
         client.close(force: true);
         return;
-      } catch (e) {
-        lastError = '$e';
+      } catch (_) {
         client.close(force: true);
       }
     }
     if (!mounted) return;
+    // تعرّف من الاسم الذي أدخله المستخدم حتى لو تعذر الاتصال
+    final detection = _detectBrand('', '', '');
     setState(() {
       _busy = false;
+      _brand = detection.brand;
       _result =
-          'تعذر الاتصال بالراوتر $gateway. تأكد أنك متصل بواي فاي هذا الراوتر نفسه وأن العنوان صحيح (جرّب 192.168.0.1 إن لم يعمل 192.168.1.1). بعض الراوترات لا تقبل الدخول إلا من صفحتها مباشرة — جرّب زر فتح صفحة الإعدادات.';
+          'تعذر الاتصال بالراوتر $gateway. تأكد أنك متصل بواي فاي هذا الراوتر وأن العنوان صحيح (جرّب 192.168.0.1).'
+          '${detection.brand != null ? '\nمن الاسم الذي أدخلته يبدو أن راوترك ${detection.brand!.name}، وإجراءاته الموجهة أسفل.' : ''}';
     });
-    // lastError محفوظ للتشخيص الداخلي فقط ولا يُعرض للمستخدم
-    assert(lastError != null);
   }
 
-  Future<void> _openSettings() async {
+  Future<void> _openPath(String path) async {
     final gateway = _gatewayController.text.trim();
-    final uri = Uri.parse('http://$gateway');
+    final uri = Uri.parse('$_scheme://$gateway$path');
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('افتح المتصفح واكتب: $gateway')),
+          SnackBar(content: Text('افتح المتصفح واكتب: $uri')),
         );
       }
     }
   }
 
+  Future<void> _buildSummary() async {
+    setState(() {
+      _summaryBusy = true;
+      _summary = 'جاري جمع القياسات: بينق الراوتر والإنترنت والسرعة والأجهزة...';
+    });
+    final gateway = _gatewayController.text.trim();
+    final localIp = await localIpAddress();
+    final gatewayPing = await tcpPing(gateway, 80, count: 6);
+    final internetPing = await tcpPing('1.1.1.1', 443);
+    final download = await measureDownload();
+    List<String>? devices;
+    if (localIp != null) {
+      devices = await scanDevices(localIp);
+    }
+    if (!mounted) return;
+    final notes = <String>[];
+    if (localIp == null) {
+      notes.add('📵 هاتفك غير متصل بشبكة واي فاي محلية؛ اتصل بالراوتر وأعد الفحص.');
+    }
+    if (gatewayPing.avgMs == null) {
+      notes.add(
+          '⚠️ الراوتر لا يرد جيدًا: غالبًا بُعد أو حواجز أو ضعف إشارة. قرّب الراوتر لمكان مركزي مرتفع وأعد القياس.');
+    } else if (gatewayPing.avgMs! > 50 || gatewayPing.lossPercent > 0) {
+      notes.add(
+          '⚠️ الاتصال بالراوتر متقطع (بينق ${gatewayPing.avgMs!.toStringAsFixed(0)}ms، فقدان ${gatewayPing.lossPercent.toStringAsFixed(0)}%): السبب المرجح مكان الراوتر أو ازدحام القناة. غيّر القناة من إجراءات الإصلاح أعلاه وقرّب الراوتر.');
+    } else {
+      notes.add(
+          '✅ الاتصال بالراوتر ممتاز (بينق ${gatewayPing.avgMs!.toStringAsFixed(0)}ms)، فالإشارة المحلية ليست المشكلة.');
+    }
+    if (internetPing.avgMs == null) {
+      notes.add(
+          '❌ لا إنترنت فعلي رغم الاتصال بالراوتر: جرّب إعادة تشغيل الراوتر، وإن استمر فالمشكلة من المزوّد أو الكيبل/الخط الخارجي.');
+    } else if (internetPing.avgMs! > 120 &&
+        gatewayPing.avgMs != null &&
+        gatewayPing.avgMs! <= 50) {
+      notes.add(
+          '⚠️ بينق الإنترنت مرتفع (${internetPing.avgMs!.toStringAsFixed(0)}ms) وبينق الراوتر منخفض: المشكلة خارج المنزل غالبًا، من المزوّد أو ازدحام البرج/الخط.');
+    }
+    if (download != null) {
+      if (download < 5) {
+        notes.add(
+            '🐌 سرعة التنزيل ضعيفة جدًا (${download.toStringAsFixed(1)} Mbps): قارنها باشتراكك، وجرّب قرب الراوتر، ثم تواصل مع المزوّد إن بقيت أقل بكثير.');
+      } else if (download < 25) {
+        notes.add(
+            'ℹ️ سرعة التنزيل متوسطة (${download.toStringAsFixed(1)} Mbps): قد تضعف مع أجهزة كثيرة أو بث متزامن.');
+      } else {
+        notes.add('🚀 سرعة التنزيل جيدة (${download.toStringAsFixed(1)} Mbps).');
+      }
+    }
+    if (devices != null) {
+      notes.add(devices.length > 15
+          ? '👥 ${devices.length} جهازًا يرد على الشبكة، عدد كبير قد يبطئ الشبكة وقت الذروة. راجع الأجهزة غير المعروفة وغيّر كلمة مرور الواي فاي إن شككت.'
+          : '👥 الأجهزة التي ترد على الشبكة: ${devices.length} تقريبًا.');
+    }
+    setState(() {
+      _summaryBusy = false;
+      _summary = notes.join('\n\n');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final brand = _brand;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-      appBar: AppBar(
-        title: const Text('دخول الراوتر وإصلاح الإعدادات'),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF1A1A1A),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _field(_gatewayController, 'عنوان الراوتر (البوابة)',
-                Icons.router, false),
-            const SizedBox(height: 12),
-            _field(_usernameController, 'اسم مستخدم إدارة الراوتر',
-                Icons.person, false),
-            const SizedBox(height: 12),
-            _field(_passwordController, 'كلمة مرور إدارة الراوتر',
-                Icons.lock, true),
-            const SizedBox(height: 8),
-            const Text(
-              'بيانات إدارة الراوتر تُستخدم داخل التطبيق فقط ولا تُحفظ ولا تُرسل لأي جهة.',
-              style: TextStyle(color: Colors.black54, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: _busy ? null : _connect,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFD700),
-                foregroundColor: Colors.black,
-                minimumSize: const Size.fromHeight(54),
+        appBar: AppBar(
+          title: const Text('دخول الراوتر وإصلاح الإعدادات'),
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF1A1A1A),
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _field(_nameController,
+                  'اسم الراوتر أو شركته (اختياري، يساعد في التعرف)',
+                  Icons.badge, false),
+              const SizedBox(height: 12),
+              _field(_gatewayController, 'عنوان الراوتر (البوابة)',
+                  Icons.router, false),
+              const SizedBox(height: 12),
+              _field(_usernameController, 'اسم مستخدم إدارة الراوتر (ID)',
+                  Icons.person, false),
+              const SizedBox(height: 12),
+              _field(_passwordController, 'كلمة مرور إدارة الراوتر',
+                  Icons.lock, true),
+              const SizedBox(height: 8),
+              const Text(
+                'بيانات إدارة الراوتر تُستخدم داخل التطبيق فقط ولا تُحفظ ولا تُرسل لأي جهة.',
+                style: TextStyle(color: Colors.black54, fontSize: 13),
               ),
-              icon: _busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          color: Colors.black, strokeWidth: 3))
-                  : const Icon(Icons.login),
-              label: const Text('اتصال بالراوتر وفحص الإعدادات',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _openSettings,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFB8860B),
-                side: const BorderSide(color: Color(0xFFB8860B)),
-                minimumSize: const Size.fromHeight(54),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: _busy ? null : _identifyAndCheck,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFFFD700),
+                  foregroundColor: Colors.black,
+                  minimumSize: const Size.fromHeight(54),
+                ),
+                icon: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            color: Colors.black, strokeWidth: 3))
+                    : const Icon(Icons.search),
+                label: const Text('تعرّف على الراوتر وافحصه',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
-              icon: const Icon(Icons.settings),
-              label: const Text('فتح صفحة إعدادات الراوتر',
-                  style: TextStyle(fontSize: 16)),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              color: _authOk
-                  ? const Color(0xFFE8F5E9)
-                  : const Color(0xFFFFF8E1),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(_result,
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => _openPath('/'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFB8860B),
+                  side: const BorderSide(color: Color(0xFFB8860B)),
+                  minimumSize: const Size.fromHeight(54),
+                ),
+                icon: const Icon(Icons.settings),
+                label: const Text('فتح صفحة إعدادات الراوتر',
+                    style: TextStyle(fontSize: 16)),
+              ),
+              const SizedBox(height: 16),
+              _card(_result, const Color(0xFFFFF8E1)),
+              if (brand != null) ...[
+                const SizedBox(height: 20),
+                Text('إجراءات إصلاح ${brand.name}:',
                     style: const TextStyle(
-                        color: Color(0xFF1A1A1A), fontSize: 15, height: 1.7)),
+                        color: Color(0xFF1A1A1A),
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                ...brand.paths.entries.map(
+                  (e) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openPath(e.value),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFB8860B),
+                        side: const BorderSide(color: Color(0xFFB8860B)),
+                        minimumSize: const Size.fromHeight(52),
+                      ),
+                      icon: const Icon(Icons.open_in_browser),
+                      label: Text(e.key,
+                          style: const TextStyle(fontSize: 15)),
+                    ),
+                  ),
+                ),
+                _card(
+                  brand.steps.map((s) => '• $s').join('\n') +
+                      '\n\nملاحظة: روابط الصفحات قد تختلف حسب الموديل وإصدار النظام؛ إن لم تفتح صفحة معينة افتح الصفحة الرئيسية واتبع الخطوات.',
+                  const Color(0xFFF1F4F8),
+                ),
+              ],
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: _summaryBusy ? null : _buildSummary,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFFFD700),
+                  foregroundColor: Colors.black,
+                  minimumSize: const Size.fromHeight(54),
+                ),
+                icon: _summaryBusy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            color: Colors.black, strokeWidth: 3))
+                    : const Icon(Icons.summarize),
+                label: const Text('ملخص ضعف النت وأسبابه',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
-            ),
-          ],
+              if (_summary.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _card(_summary, const Color(0xFFE8F5E9)),
+              ],
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _card(String text, Color color) {
+    return Card(
+      color: color,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(text,
+            style: const TextStyle(
+                color: Color(0xFF1A1A1A), fontSize: 15, height: 1.7)),
       ),
     );
   }
