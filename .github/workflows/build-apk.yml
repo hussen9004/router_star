@@ -69,6 +69,28 @@ jobs:
                   app_gradle.write_text("\n".join(lines) + "\n")
           PY
 
+      - name: Add network permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.ACCESS_WIFI_STATE",
+          ]
+          additions = "".join(
+              f'    <uses-permission android:name="{p}"/>\n'
+              for p in permissions if p not in text
+          )
+          if additions:
+              text = text.replace("<application", additions + "    <application", 1)
+              manifest.write_text(text)
+          print(manifest.read_text())
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
