@@ -269,81 +269,199 @@ Future<PingResult> tcpPing(String host, int port, {int count = 4}) async {
   return PingResult(avg, count, times.length);
 }
 
-/// عنوان IP المحلي على شبكة الواي فاي إن وجد.
-Future<String?> localIpAddress() async {
+/// معلومات الشبكة المحلية: يفضّل واجهة الواي فاي على بيانات الجوال.
+Future<({String ip, String iface})?> localNetworkInfo() async {
   try {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLoopback: false,
     );
-    String? fallback;
+    ({String ip, String iface})? best;
+    var bestScore = -100000;
     for (final iface in interfaces) {
+      final name = iface.name.toLowerCase();
+      var score = 0;
+      if (name.contains('wlan') || name.contains('wifi')) {
+        score += 1000;
+      } else if (name.contains('rmnet') ||
+          name.contains('ccmni') ||
+          name.contains('mobile') ||
+          name.contains('cellular') ||
+          name.contains('pdp')) {
+        score -= 1000; // بيانات جوال، ليست شبكة الراوتر
+      } else if (name.contains('eth')) {
+        score += 500;
+      }
       for (final addr in iface.addresses) {
         final ip = addr.address;
-        if (ip.startsWith('192.168.') ||
-            ip.startsWith('10.') ||
+        var s2 = score;
+        if (ip.startsWith('192.168.')) {
+          s2 += 100;
+        } else if (ip.startsWith('10.') ||
             RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(ip)) {
-          return ip;
+          s2 += 50;
         }
-        fallback ??= ip;
+        if (s2 > bestScore) {
+          bestScore = s2;
+          best = (ip: ip, iface: iface.name);
+        }
       }
     }
-    return fallback;
+    return best;
   } catch (_) {
     return null;
   }
 }
 
-/// هل يوجد جهاز يرد على هذا العنوان؟
-Future<bool> hostAlive(String ip) async {
-  for (final port in [80, 443]) {
-    final sw = Stopwatch()..start();
-    try {
-      final socket = await Socket.connect(ip, port,
-          timeout: const Duration(milliseconds: 350));
-      socket.destroy();
-      return true;
-    } on SocketException catch (e) {
-      sw.stop();
-      if (e.osError?.errorCode == 111 && sw.elapsedMilliseconds < 340) {
-        return true; // الجهاز رد برفض الاتصال = موجود
-      }
-    } catch (_) {
-      // تابع
-    }
-  }
-  return false;
+/// عنوان IP المحلي على شبكة الواي فاي إن وجد.
+Future<String?> localIpAddress() async =>
+    (await localNetworkInfo())?.ip;
+
+/// بادئة الشبكة /24 لعرضها للمستخدم، مثال 192.168.1.x
+String networkLabel(String ip) {
+  final parts = ip.split('.');
+  return parts.length == 4
+      ? '${parts[0]}.${parts[1]}.${parts[2]}.x'
+      : ip;
 }
 
-/// مسح الشبكة المحلية /24 وإرجاع عناوين الأجهزة التي ترد.
+Future<bool> _portResponds(String ip, int port, int timeoutMs) async {
+  final sw = Stopwatch()..start();
+  try {
+    final socket = await Socket.connect(ip, port,
+        timeout: Duration(milliseconds: timeoutMs));
+    socket.destroy();
+    return true;
+  } on SocketException catch (e) {
+    sw.stop();
+    // رفض الاتصال (RST) بسرعة يعني أن الجهاز موجود ويرد،
+    // حتى لو كان المنفذ مغلقًا. أما انتهاء المهلة فيعني لا رد.
+    return e.osError?.errorCode == 111 &&
+        sw.elapsedMilliseconds < timeoutMs;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// هل يوجد جهاز يرد على هذا العنوان؟ يجرّب منافذ شائعة بالتوازي.
+Future<bool> hostAlive(String ip,
+    {List<int> ports = const [80, 443, 53, 8080],
+    int timeoutMs = 800}) async {
+  final results = await Future.wait(
+      ports.map((port) => _portResponds(ip, port, timeoutMs)));
+  return results.any((r) => r);
+}
+
+/// اكتشاف أجهزة عبر SSDP وmDNS (UDP multicast) دون مكتبات إضافية.
+Future<Set<String>> discoverUdpDevices(String localIp) async {
+  final found = <String>{};
+  RawDatagramSocket? socket;
+  StreamSubscription<RawSocketEvent>? sub;
+  try {
+    socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    socket.broadcastEnabled = true;
+    final sock = socket;
+    sub = sock.listen((event) {
+      if (event == RawSocketEvent.read) {
+        final dg = sock.receive();
+        if (dg != null) found.add(dg.address.address);
+      }
+    }, onError: (_) {});
+    const ssdp = 'M-SEARCH * HTTP/1.1\r\n'
+        'HOST: 239.255.255.250:1900\r\n'
+        'MAN: "ssdp:discover"\r\n'
+        'MX: 2\r\n'
+        'ST: ssdp:all\r\n\r\n';
+    final ssdpBytes = utf8.encode(ssdp);
+    sock.send(ssdpBytes, InternetAddress('239.255.255.250'), 1900);
+    final parts = localIp.split('.');
+    if (parts.length == 4) {
+      sock.send(ssdpBytes,
+          InternetAddress('${parts[0]}.${parts[1]}.${parts[2]}.255'), 1900);
+    }
+    // استعلام mDNS عن _services._dns-sd._udp.local
+    final mdns = <int>[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for (final label in ['_services', '_dns-sd', '_udp', 'local']) {
+      mdns.add(label.length);
+      mdns.addAll(utf8.encode(label));
+    }
+    mdns.addAll([0, 0, 12, 0, 1]);
+    sock.send(mdns, InternetAddress('224.0.0.251'), 5353);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    // جولة ثانية لبطيئة الرد
+    sock.send(ssdpBytes, InternetAddress('239.255.255.250'), 1900);
+    sock.send(mdns, InternetAddress('224.0.0.251'), 5353);
+    await Future<void>.delayed(const Duration(seconds: 2));
+  } catch (_) {
+    // الاكتشاف عبر UDP إضافة اختيارية؛ نتجاهل أخطاءه بصمت
+  } finally {
+    await sub?.cancel();
+    socket?.close();
+  }
+  found.remove(localIp);
+  return found;
+}
+
+/// مسح الشبكة المحلية /24 وإرجاع عناوين الأجهزة التي ترد،
+/// شاملًا الراوتر نفسه إن ردّ. يدمج اكتشاف UDP مع مسح TCP بجولتين.
 Future<List<String>> scanDevices(String localIp,
     {void Function(int done, int total)? onProgress}) async {
   final parts = localIp.split('.');
   if (parts.length != 4) return [];
   final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
   final self = int.tryParse(parts[3]) ?? -1;
-  final found = <String>[];
+  final found = <String>{};
   final targets = <int>[
     for (var i = 1; i <= 254; i++)
       if (i != self) i,
   ];
-  var done = 0;
-  const batchSize = 32;
-  for (var start = 0; start < targets.length; start += batchSize) {
-    final batch = targets.sublist(
-        start, min(start + batchSize, targets.length));
-    final results = await Future.wait(batch.map((i) async {
-      final ip = '$prefix.$i';
-      final alive = await hostAlive(ip);
-      return alive ? ip : null;
-    }));
-    found.addAll(results.whereType<String>());
-    done += batch.length;
-    onProgress?.call(done, targets.length);
+  onProgress?.call(0, targets.length);
+
+  // اكتشاف UDP أولًا (SSDP/mDNS) بالتوازي مع بدء المسح
+  final udpFuture = discoverUdpDevices(localIp);
+
+  Future<void> scanRound(List<int> hosts, List<int> ports, int timeoutMs,
+      int progressBase) async {
+    const batchSize = 24;
+    var done = 0;
+    for (var start = 0; start < hosts.length; start += batchSize) {
+      final batch =
+          hosts.sublist(start, min(start + batchSize, hosts.length));
+      final results = await Future.wait(batch.map((i) async {
+        final ip = '$prefix.$i';
+        final alive =
+            await hostAlive(ip, ports: ports, timeoutMs: timeoutMs);
+        return alive ? ip : null;
+      }));
+      found.addAll(results.whereType<String>());
+      done += batch.length;
+      onProgress?.call(
+          min(progressBase + done, targets.length), targets.length);
+    }
   }
-  found.sort((a, b) =>
-      int.parse(a.split('.').last).compareTo(int.parse(b.split('.').last)));
-  return found;
+
+  // الجولة الأولى: منافذ شائعة
+  await scanRound(targets, const [80, 443, 53, 8080], 700, 0);
+  // الجولة الثانية: منافذ إضافية لمن لم يرد
+  final remaining = targets
+      .where((i) => !found.contains('$prefix.$i'))
+      .toList();
+  if (remaining.isNotEmpty) {
+    await scanRound(
+        remaining, const [22, 8009, 62078, 5353, 1900, 8443], 800, 0);
+  }
+
+  // دمج نتائج UDP الواقعة في نفس الشبكة
+  try {
+    final udp = await udpFuture;
+    found.addAll(udp.where((ip) => ip.startsWith('$prefix.')));
+  } catch (_) {}
+  onProgress?.call(targets.length, targets.length);
+
+  final list = found.toList()
+    ..sort((a, b) => int.parse(a.split('.').last)
+        .compareTo(int.parse(b.split('.').last)));
+  return list;
 }
 
 /// قياس سرعة التنزيل بالميغابت/ثانية.
@@ -519,9 +637,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (ip == null) return 'غير متصل بشبكة واي فاي محلية، اتصل بالراوتر أولًا.';
     _localIp = ip;
     _devices = await scanDevices(ip, onProgress: (done, total) {
-      if (mounted) setState(() => _status = 'فحص الأجهزة: $done من $total');
+      if (mounted) {
+        setState(() => _status =
+            'فحص أجهزة شبكة ${networkLabel(ip)}: $done من $total');
+      }
     });
-    return 'وجدت ${_devices!.length} جهازًا يرد على الشبكة (تقريبًا، بعض الأجهزة لا ترد على الفحص). عناوينها ظاهرة أسفل الشاشة.';
+    return 'وجدت ${_devices!.length} جهازًا يرد على شبكة ${networkLabel(ip)} (شاملًا الراوتر نفسه إن ردّ؛ وبعض الأجهزة قد لا ترد على الفحص). عناوينها ظاهرة أسفل الشاشة.';
   }
 
   Future<String> _diagnosisOnly() async {
@@ -879,7 +1000,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           await Navigator.push(
                             context,
                             MaterialPageRoute(
-                                builder: (_) => const RouterLoginScreen()),
+                                builder: (_) => RouterLoginScreen(
+                                    onGoSubscribe: widget.onGoSubscribe)),
                           );
                           return 'أغلقت شاشة دخول الراوتر. إذا عدّلت القناة أو التردد أعد «فحص كامل» لقياس الفرق.';
                         })),
@@ -1032,7 +1154,7 @@ class _HomeScreenState extends State<HomeScreen> {
 // ---------------------------------------------------------------------------
 
 const String kAdminEmail = 'hussen9004@gmail.com';
-const String kAppVersion = '1.3.0';
+const String kAppVersion = '1.4.0';
 
 bool get isAdmin =>
     FirebaseAuth.instance.currentUser?.email?.toLowerCase() == kAdminEmail;
@@ -1123,7 +1245,7 @@ class _AppShellState extends State<AppShell> {
 
 
   Future<void> _onTap(int i) async {
-    final adminIndex = isAdmin ? 4 : -1;
+    final adminIndex = isAdmin ? 5 : -1;
     if (i == adminIndex && !_adminUnlocked) {
       final controller = TextEditingController();
       final ok = await showDialog<bool>(
@@ -1185,9 +1307,12 @@ class _AppShellState extends State<AppShell> {
           body: Center(child: CircularProgressIndicator()));
     }
     final pages = <Widget>[
+      RouterLoginScreen(
+        onGoSubscribe: () => setState(() => _index = 3),
+      ),
       HomeScreen(
         profile: profile,
-        onGoSubscribe: () => setState(() => _index = 2),
+        onGoSubscribe: () => setState(() => _index = 3),
       ),
       const ImproveScreen(),
       PayScreen(profile: profile, onActivated: _refresh),
@@ -1195,6 +1320,8 @@ class _AppShellState extends State<AppShell> {
       if (isAdmin) const AdminScreen(),
     ];
     final items = <BottomNavigationBarItem>[
+      const BottomNavigationBarItem(
+          icon: Icon(Icons.router), label: 'بيانات الراوتر'),
       const BottomNavigationBarItem(
           icon: Icon(Icons.network_check), label: 'الفحص'),
       const BottomNavigationBarItem(
@@ -2258,7 +2385,8 @@ const _brands = <_BrandProfile>[
 ];
 
 class RouterLoginScreen extends StatefulWidget {
-  const RouterLoginScreen({super.key});
+  final VoidCallback? onGoSubscribe;
+  const RouterLoginScreen({super.key, this.onGoSubscribe});
   @override
   State<RouterLoginScreen> createState() => _RouterLoginScreenState();
 }
@@ -2270,6 +2398,9 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
   final _passwordController = TextEditingController();
   bool _busy = false;
   bool _summaryBusy = false;
+  bool _summaryDone = false;
+  bool _showFixOffer = false;
+  double? _scanProgress;
   String _result = 'جاري اكتشاف عنوان الراوتر...';
   String _summary = '';
   _BrandProfile? _brand;
@@ -2296,7 +2427,7 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
     setState(() {
       _gatewayController.text = gateway;
       _result =
-          'اكتشفت عنوان راوترك غالبًا: $gateway (عنوان هاتفك $ip). أدخل اسم الراوتر إن عرفته وبيانات إدارة الراوتر، ثم اضغط «تعرّف على الراوتر وافحصه».';
+          'اكتشفت عنوان راوترك غالبًا: $gateway (عنوان هاتفك $ip على شبكة ${networkLabel(ip)}). أدخل موديل الراوتر وبيانات إدارته، ثم اضغط «اتصال وفحص الراوتر». إدخال البيانات والاتصال والفحص والملخص مجانية بالكامل.';
     });
   }
 
@@ -2406,6 +2537,18 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
     });
   }
 
+  /// الاتصال بالراوتر ثم الفحص الكامل المجاني وعرض الملخص وعرض الإصلاح.
+  Future<void> _connectAndFullCheck() async {
+    setState(() {
+      _summaryDone = false;
+      _showFixOffer = false;
+      _summary = '';
+    });
+    await _identifyAndCheck();
+    if (!mounted) return;
+    await _buildSummary();
+  }
+
   Future<void> _openPath(String path) async {
     final gateway = _gatewayController.text.trim();
     final uri = Uri.parse('$_scheme://$gateway$path');
@@ -2421,7 +2564,9 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
   Future<void> _buildSummary() async {
     setState(() {
       _summaryBusy = true;
-      _summary = 'جاري جمع القياسات: بينق الراوتر والإنترنت والسرعة والأجهزة...';
+      _summaryDone = false;
+      _scanProgress = null;
+      _summary = 'جاري الفحص الكامل المجاني: بينق الراوتر والإنترنت والسرعة والأجهزة المتصلة...';
     });
     final gateway = _gatewayController.text.trim();
     final localIp = await localIpAddress();
@@ -2430,7 +2575,15 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
     final download = await measureDownload();
     List<String>? devices;
     if (localIp != null) {
-      devices = await scanDevices(localIp);
+      devices = await scanDevices(localIp, onProgress: (done, total) {
+        if (mounted) {
+          setState(() {
+            _scanProgress = total == 0 ? null : done / total;
+            _summary =
+                'جاري فحص الأجهزة المتصلة على شبكة ${networkLabel(localIp)}: $done من $total عنوانًا...';
+          });
+        }
+      });
     }
     if (!mounted) return;
     final notes = <String>[];
@@ -2467,13 +2620,25 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
         notes.add('🚀 سرعة التنزيل جيدة (${download.toStringAsFixed(1)} Mbps).');
       }
     }
+    if (localIp != null) {
+      notes.insert(0,
+          '📶 الشبكة المفحوصة: ${networkLabel(localIp)} (عنوان هاتفك $localIp، وعنوان الراوتر $gateway). تأكد أنها شبكة راوترك.');
+    }
     if (devices != null) {
+      final includesRouter = devices.contains(gateway);
       notes.add(devices.length > 15
-          ? '👥 ${devices.length} جهازًا يرد على الشبكة، عدد كبير قد يبطئ الشبكة وقت الذروة. راجع الأجهزة غير المعروفة وغيّر كلمة مرور الواي فاي إن شككت.'
-          : '👥 الأجهزة التي ترد على الشبكة: ${devices.length} تقريبًا.');
+          ? '👥 ${devices.length} جهازًا يرد على الشبكة${includesRouter ? ' (شاملًا الراوتر نفسه)' : ''}، عدد كبير قد يبطئ الشبكة وقت الذروة. راجع الأجهزة غير المعروفة وغيّر كلمة مرور الواي فاي إن شككت.\nالعناوين: ${devices.join('، ')}'
+          : '👥 الأجهزة المتصلة التي ردت على الفحص: ${devices.length} جهازًا${includesRouter ? ' (شاملًا الراوتر نفسه)' : ''}.\nالعناوين: ${devices.isEmpty ? 'لا شيء' : devices.join('، ')}');
+      if (devices.isEmpty) {
+        notes.add(
+            '⚠️ لم يرد أي جهاز على الفحص رغم الاتصال. تأكد أنك على واي فاي الراوتر نفسه لا بيانات الجوال، وأن الشبكة المفحوصة أعلاه هي شبكتك، ثم أعد الفحص. بعض الراوترات تعزل الأجهزة عن بعضها (AP Isolation) فتمنع رؤيتها.');
+      }
     }
     setState(() {
       _summaryBusy = false;
+      _summaryDone = true;
+      _showFixOffer = true;
+      _scanProgress = null;
       _summary = notes.join('\n\n');
     });
   }
@@ -2485,7 +2650,7 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('دخول الراوتر وإصلاح الإعدادات'),
+          title: const Text('إضافة بيانات الراوتر'),
           backgroundColor: Colors.white,
           foregroundColor: const Color(0xFF1A1A1A),
         ),
@@ -2495,7 +2660,7 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _field(_nameController,
-                  'اسم الراوتر أو شركته (اختياري، يساعد في التعرف)',
+                  'موديل الراوتر أو شركته',
                   Icons.badge, false),
               const SizedBox(height: 12),
               _field(_gatewayController, 'عنوان الراوتر (البوابة)',
@@ -2513,11 +2678,11 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
               ),
               const SizedBox(height: 16),
               ElevatedButton.icon(
-                onPressed: _busy ? null : _identifyAndCheck,
+                onPressed: (_busy || _summaryBusy) ? null : _connectAndFullCheck,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFFFD700),
                   foregroundColor: Colors.black,
-                  minimumSize: const Size.fromHeight(54),
+                  minimumSize: const Size.fromHeight(60),
                 ),
                 icon: _busy
                     ? const SizedBox(
@@ -2526,7 +2691,7 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
                         child: CircularProgressIndicator(
                             color: Colors.black, strokeWidth: 3))
                     : const Icon(Icons.search),
-                label: const Text('تعرّف على الراوتر وافحصه',
+                label: const Text('اتصال وفحص الراوتر (مجانًا)',
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
@@ -2589,13 +2754,96 @@ class _RouterLoginScreenState extends State<RouterLoginScreen> {
                         child: CircularProgressIndicator(
                             color: Colors.black, strokeWidth: 3))
                     : const Icon(Icons.summarize),
-                label: const Text('ملخص ضعف النت وأسبابه',
+                label: const Text('إعادة الفحص الكامل والملخص (مجانًا)',
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
+              if (_scanProgress != null) ...[
+                const SizedBox(height: 14),
+                LinearProgressIndicator(
+                  value: _scanProgress,
+                  color: const Color(0xFFB8860B),
+                  backgroundColor: const Color(0xFFF1F4F8),
+                  minHeight: 8,
+                ),
+              ],
               if (_summary.isNotEmpty) ...[
                 const SizedBox(height: 14),
+                const Text('ملخص فحص الراوتر والمشاكل:',
+                    style: TextStyle(
+                        color: Color(0xFF1A1A1A),
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
                 _card(_summary, const Color(0xFFE8F5E9)),
+              ],
+              if (_summaryDone && _showFixOffer) ...[
+                const SizedBox(height: 20),
+                Card(
+                  color: const Color(0xFFFFF8E1),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('هل تريد إصلاح المشاكل؟ 🛠️',
+                            style: TextStyle(
+                                color: Color(0xFF1A1A1A),
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'الفحص والملخص مجانيان، وإصلاح المشاكل والإعدادات للمشتركين:\n'
+                          '• اشتراك شهري: 10 ريال\n'
+                          '• اشتراك سنوي: 100 ريال',
+                          style: TextStyle(
+                              color: Color(0xFF1A1A1A), height: 1.7),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  if (Navigator.canPop(context)) {
+                                    Navigator.pop(context);
+                                  }
+                                  widget.onGoSubscribe?.call();
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFFD700),
+                                  foregroundColor: Colors.black,
+                                  minimumSize: const Size.fromHeight(52),
+                                ),
+                                child: const Text('موافق',
+                                    style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => setState(
+                                    () => _showFixOffer = false),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.black54,
+                                  side: const BorderSide(
+                                      color: Colors.black26),
+                                  minimumSize: const Size.fromHeight(52),
+                                ),
+                                child: const Text('إلغاء',
+                                    style: TextStyle(fontSize: 16)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
               const SizedBox(height: 24),
             ],
