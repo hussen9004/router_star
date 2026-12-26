@@ -1,6 +1,6 @@
 name: router_star
 description: نجم الراوتر
-version: 1.0.0+1
+version: 1.1.0+2
 publish_to: none
 
 environment:
@@ -12,6 +12,8 @@ dependencies:
   firebase_core: ^3.8.0
   firebase_auth: ^5.3.1
   cloud_firestore: ^5.5.0
+  shared_preferences: ^2.3.2
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:
