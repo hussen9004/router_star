@@ -26,12 +26,40 @@ jobs:
           cache: true
 
       - name: Create Flutter project
-        run: flutter create . --project-name router_star --org com.routerstar --platforms android
+        run: flutter create . --project-name app --org com.routerstar --platforms android
 
       - name: Copy Google Services configuration
         run: |
           mkdir -p android/app
           cp google-services.json android/app/google-services.json
+
+      - name: Configure Google Services Gradle plugin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          settings = Path("android/settings.gradle")
+          text = settings.read_text()
+          google_plugin = 'id "com.google.gms.google-services" version "4.4.2" apply false'
+          if google_plugin not in text:
+              needle = 'id "org.jetbrains.kotlin.android"'
+              if needle in text:
+                  lines = text.splitlines()
+                  lines.insert(next(i for i, line in enumerate(lines) if needle in line) + 1,
+                               google_plugin)
+                  settings.write_text("\n".join(lines) + "\n")
+
+          app_gradle = Path("android/app/build.gradle")
+          text = app_gradle.read_text()
+          google_apply = 'id "com.google.gms.google-services"'
+          if google_apply not in text:
+              needle = 'id "com.android.application"'
+              if needle in text:
+                  lines = text.splitlines()
+                  lines.insert(next(i for i, line in enumerate(lines) if needle in line) + 1,
+                               google_apply)
+                  app_gradle.write_text("\n".join(lines) + "\n")
+          PY
 
       - name: Install dependencies
         run: flutter pub get
