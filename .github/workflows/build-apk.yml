@@ -25,6 +25,12 @@ jobs:
           flutter-version: '3.24.0'
           cache: true
 
+      - name: Verify Google Services file
+        run: |
+          pwd
+          ls -la
+          find . -maxdepth 1 -iname '*google-services*' -print
+
       - name: Create Flutter project
         run: flutter create . --project-name router_star --org com.routerstar --platforms android
 
