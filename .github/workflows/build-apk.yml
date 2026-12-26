@@ -28,9 +28,6 @@ jobs:
       - name: Create Flutter project
         run: flutter create . --project-name router_star --org com.routerstar --platforms android
       
-      - name: Restore custom files
-        run: |
-          git checkout HEAD -- lib/main.dart pubspec.yaml
           mkdir -p android/app
           cp google-services.json android/app/google-services.json
       
